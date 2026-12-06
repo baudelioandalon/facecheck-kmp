@@ -162,6 +162,7 @@ class EnrollmentSession internal constructor(
         grant: String? = null,
         overwrite: Boolean = false,
         ine: ByteArray? = null,
+        alias: String? = null,
     ): EnrollResult {
         val evidence = captureAndStore(camera)
         return try {
@@ -171,6 +172,7 @@ class EnrollmentSession internal constructor(
                 grant = grant,
                 overwrite = overwrite,
                 ine = ine,
+                alias = alias,
             )
             markCompleted(result)
         } catch (failure: FaceCheckException) {

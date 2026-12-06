@@ -50,6 +50,18 @@ class FrameGeometryTest {
         }
     }
 
+    @Test
+    fun `returns null instead of crashing when a box lies completely outside the upright image`() {
+        assertEquals(
+            null,
+            FrameGeometry.normalizedBounds(
+                rect = rect(left = -120, top = 40, right = -10, bottom = 160),
+                uprightWidth = 400,
+                uprightHeight = 400,
+            ),
+        )
+    }
+
     private fun rect(left: Int, top: Int, right: Int, bottom: Int): Rect = Rect().apply {
         this.left = left
         this.top = top

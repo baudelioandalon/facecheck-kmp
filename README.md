@@ -1,7 +1,7 @@
 # FaceCheck KMP
 
 SDK de **Kotlin Multiplatform** (Android + iOS) para el servicio de verificación
-facial [FaceCheck](https://facecheck.borealnetwork.org).
+facial [FaceCheck](https://facecheck.com.mx).
 
 Hace tres cosas, y solo tres:
 
@@ -19,9 +19,9 @@ servidor; el dispositivo nunca ve un score ni un umbral. Un `VerifyResult` con
 
 | | |
 |---|---|
-| Artefacto | `org.borealnetwork:facecheck-kmp` |
+| Artefacto | `org.borealnetwork:facecheck-kmp` (+ `facecheck-seal`, `facecheck-seal-compose`) |
 | Paquete | `com.borealnetwork.facecheck` |
-| Versión | `1.1.1` |
+| Versión | `1.2.0` |
 | Licencia | Apache 2.0 |
 | Android | `minSdk 24`, `compileSdk 36` |
 | iOS | framework estático `FaceCheckSDK` (`iosArm64`, `iosSimulatorArm64`, `iosX64`) |
@@ -40,10 +40,12 @@ En `gradle/libs.versions.toml`:
 
 ```toml
 [versions]
-facecheck = "1.1.1"
+facecheck = "1.2.0"
 
 [libraries]
 facecheck-kmp = { module = "org.borealnetwork:facecheck-kmp", version.ref = "facecheck" }
+facecheck-seal = { module = "org.borealnetwork:facecheck-seal", version.ref = "facecheck" }
+facecheck-seal-compose = { module = "org.borealnetwork:facecheck-seal-compose", version.ref = "facecheck" }
 ```
 
 En el módulo:
@@ -51,17 +53,20 @@ En el módulo:
 ```kotlin
 dependencies {
     implementation(libs.facecheck.kmp)
+    // Opcional: sello criptográfico Powered by Allen / Verified by FaceCheck
+    implementation(libs.facecheck.seal)
+    implementation(libs.facecheck.seal.compose)
 }
 ```
 
 O directo, sin catálogo:
 
 ```kotlin
-implementation("org.borealnetwork:facecheck-kmp:1.1.1")
+implementation("org.borealnetwork:facecheck-kmp:1.2.0")
 ```
 
 Un consumidor de **solo Android** puede depender del variante Android
-publicado, `org.borealnetwork:facecheck-kmp-android:1.1.1`, aunque normalmente
+publicado, `org.borealnetwork:facecheck-kmp-android:1.2.0`, aunque normalmente
 Gradle lo resuelve solo desde la coordenada de arriba.
 
 El SDK arrastra CameraX y el detector facial de ML Kit **empaquetado** (no el de
@@ -106,7 +111,7 @@ tools/sync-kmp-to-android.sh --source libs/facecheck-kmp --target sdk --check
 Para probar localmente, crea `local.properties` en cada raíz de build (no lo
 subas a Git) con `FACECHECK_BASE_URL` y `FACECHECK_API_KEY`. El demo conserva
 esos valores en DataStore solo como respaldo cuando no hay valores de build.
-La web de gestión vive en `https://facecheck.borealnetwork.org`; el SDK debe
+La web de gestión vive en `https://facecheck.com.mx`; el SDK debe
 usar la URL de Firebase Functions que expone `/livenessSessions`, `/enroll` y
 `/verify`, porque el portal devuelve HTML y no es el servicio de inferencia.
 El `subjectId` no se configura en `local.properties`: en la pantalla inmersiva
@@ -180,6 +185,47 @@ token de sesión. No genera la credencial: una llave de propietario nunca debe
 quedar dentro del APK o framework. El enlace es de un solo uso y no debe
 registrarse ni persistirse después de su expiración.
 
+### Agregar una INE completa
+
+Captura frente y reverso con la cámara trasera, sin espejar el JPEG. Puedes
+validar el frente para dar retroalimentación temprana, pero
+`attachIdentityDocument` vuelve a ejecutar toda la validación y es la única
+respuesta autoritativa:
+
+```kotlin
+val exactLocation = locationProvider.currentLocation() // LocationContextProvider del host
+val preview = FaceCheck.validateIneFront(
+    subjectId = subjectId,
+    front = ineFrontJpeg,
+)
+check(preview.matched)
+
+val result = FaceCheck.attachIdentityDocument(
+    subjectId = subjectId,
+    document = IdentityDocument(front = ineFrontJpeg, back = ineBackJpeg),
+    location = exactLocation,
+    grant = grantDeTuBackend,
+)
+
+val document = requireNotNull(result.identityDocument)
+val model = document.model                       // E, F, G, H, I, J o UNKNOWN
+val curp = document.ocr.curp?.value              // null cuando no es confiable
+val cic = document.ocr.cic?.value                // String: conserva ceros iniciales
+val claveElector = document.ocr.claveElector?.value
+// Muéstralos solo en una vista autenticada; nunca en logs ni analítica.
+```
+
+La cámara hosted y la carga manual usan el mismo pipeline server-side. El
+resultado incluye confianza, lado y validez por campo, similitud del retrato,
+advertencias y `signatureAvailable`. El OCR corre con RapidOCR/PP-OCR ONNX en
+FaceCheck; no se envía la credencial a un proveedor OCR externo. El recorte de
+firma permanece privado y se conserva como evidencia para una función futura:
+**no autentica ni compara la firma**.
+
+Los campos nuevos son opcionales para seguir decodificando respuestas de
+servidores anteriores. El SDK no expone rutas de Storage, imágenes firmadas,
+embeddings ni operaciones administrativas.
+
 ## Identidad visual
 
 La marca canónica se configura en el portal y se lee con la misma API key que
@@ -205,7 +251,7 @@ no altera el resultado biométrico. Usa `FaceCheck.branding(refresh = true)`
 para forzar una lectura nueva; la caché normal caduca a los cinco minutos.
 
 Contrato, límites del icono y reglas de contraste:
-[Identidad visual por aplicación](https://facecheck.borealnetwork.org/docs/branding).
+[Identidad visual por aplicación](https://facecheck.com.mx/docs/branding).
 
 ## Identidad de compañía
 
@@ -217,7 +263,7 @@ Para registrar el rostro de referencia de alguien se usa `FaceCheck.enroll(...)`
 Con una llave `lk_live_` hace falta además un **grant** firmado por tu propio
 backend: la llave de API viaja dentro del APK y por lo tanto no prueba nada
 sobre quién está llamando. Ver
-[Grants de registro](https://facecheck.borealnetwork.org/docs/grants).
+[Grants de registro](https://facecheck.com.mx/docs/grants).
 
 ### Cifrado automático de solicitudes
 
@@ -232,14 +278,14 @@ el portal rota el par, el SDK sincroniza la nueva clave y reintenta una vez ante
 
 ## Documentación
 
-- **[Documentación de FaceCheck](https://facecheck.borealnetwork.org/docs)** — la
+- **[Documentación de FaceCheck](https://facecheck.com.mx/docs)** — la
   fuente principal.
-- [Instalación del SDK](https://facecheck.borealnetwork.org/docs/sdk)
-- [Referencia de la API del SDK](https://facecheck.borealnetwork.org/docs/sdk/referencia)
-- [Retos de vida](https://facecheck.borealnetwork.org/docs/sdk/retos)
-- [Grants de registro](https://facecheck.borealnetwork.org/docs/grants)
-- [Umbrales y modelo](https://facecheck.borealnetwork.org/docs/umbrales)
-- [Códigos de error](https://facecheck.borealnetwork.org/docs/errores)
+- [Instalación del SDK](https://facecheck.com.mx/docs/sdk)
+- [Referencia de la API del SDK](https://facecheck.com.mx/docs/sdk/referencia)
+- [Retos de vida](https://facecheck.com.mx/docs/sdk/retos)
+- [Grants de registro](https://facecheck.com.mx/docs/grants)
+- [Umbrales y modelo](https://facecheck.com.mx/docs/umbrales)
+- [Códigos de error](https://facecheck.com.mx/docs/errores)
 - En este repo: [`docs/IOS.md`](docs/IOS.md) para la integración en iOS.
 
 ---

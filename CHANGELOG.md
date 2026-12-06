@@ -9,6 +9,17 @@ Los cambios incompatibles se anuncian aquí y en las notas del release.
 
 Nada todavía.
 
+## [1.2.0] — 2026-12-06
+
+### Agregado
+
+- Publicación oficial en Maven Central de los módulos complementarios `org.borealnetwork:facecheck-seal` (KMP Android + iOS) y `org.borealnetwork:facecheck-seal-compose` (Jetpack Compose) junto con `org.borealnetwork:facecheck-kmp`.
+- Filtro de detección facial en Android (`FaceDetectionFilter`), metadatos de plataforma (`PlatformClientInfo`) y soporte contractual para lecturas de sucursal (`BranchCheckInResult`).
+
+### Cambiado
+
+- Migración canónica de dominios y documentación a `https://facecheck.com.mx` y `https://capture.facecheck.com.mx`.
+
 ## [1.1.1] — 2026-08-29
 
 ### Corregido

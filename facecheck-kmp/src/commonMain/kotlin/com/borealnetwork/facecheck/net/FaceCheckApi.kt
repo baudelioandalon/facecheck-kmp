@@ -9,6 +9,8 @@ import com.borealnetwork.facecheck.liveness.CapturedEvidenceBundle
 import com.borealnetwork.facecheck.liveness.LivenessSessionDescriptor
 import com.borealnetwork.facecheck.liveness.LivenessSessionWire
 import com.borealnetwork.facecheck.liveness.ServerChallenge
+import com.borealnetwork.facecheck.model.BranchBootstrap
+import com.borealnetwork.facecheck.model.BranchCheckInResult
 import com.borealnetwork.facecheck.model.CompareWith
 import com.borealnetwork.facecheck.model.FaceCheckBranding
 import com.borealnetwork.facecheck.model.FaceCheckBrandingOverride
@@ -183,6 +185,10 @@ internal class FaceCheckApi(
     override suspend fun getEnrollmentModelProfiles(): ModelProfileCatalog =
         getJson("modelProfiles?operation=enroll", FaceCheckLogOperation.MODEL_PROFILES)
 
+    override suspend fun warmupEncryptionKey() {
+        requestEncryptionKey()
+    }
+
     override suspend fun getBranding(
         refresh: Boolean,
         override: FaceCheckBrandingOverride?,
@@ -222,7 +228,7 @@ internal class FaceCheckApi(
             operation = normalizedOperation,
             subjectId = subjectId,
             protocolVersion = ACTIVE_LIVENESS_PROTOCOL,
-            sdk = SdkDescriptor(platform = SDK_PLATFORM, version = SDK_VERSION),
+            sdk = SdkDescriptor(platform = PlatformClientInfo.platform, version = SDK_VERSION),
             locationContext = location,
             requestedModelProfileId = requestedModelProfileId?.takeIf { it.isNotBlank() },
             requestedDocumentPolicy = requestedDocumentPolicy,
@@ -257,14 +263,17 @@ internal class FaceCheckApi(
         grant: String?,
         overwrite: Boolean,
         ine: ByteArray?,
+        alias: String?,
     ): EnrollResult {
         requireSession(session, operation = "enroll")
         FaceCheckLogger.info { "operation=enroll request=started" }
+        val cleanAlias = alias?.trim()?.takeIf { it.isNotEmpty() }
         return post(ENROLL_PATH, FaceCheckLogOperation.ENROLL) {
             append("subjectId", session.subjectId)
             append("livenessSessionId", session.sessionId)
             append("modelProfileId", session.modelProfileId)
             append("evidenceManifest", evidence.toManifestJson())
+            if (cleanAlias != null) append("alias", cleanAlias)
             if (grant != null) append("grant", grant)
             if (overwrite) append("overwrite", "true")
             evidence.images.forEachIndexed { index, item ->
@@ -292,6 +301,26 @@ internal class FaceCheckApi(
         }
     }
 
+    override suspend fun branchBootstrap(): BranchBootstrap =
+        getJson(BRANCH_BOOTSTRAP_PATH, FaceCheckLogOperation.BRANCH_BOOTSTRAP)
+
+    override suspend fun checkIn(
+        image: ByteArray,
+        location: LocationContext?,
+        deviceId: String?,
+    ): BranchCheckInResult {
+        FaceCheckLogger.info { "operation=checkin request=started" }
+        val extraHeaders = if (!deviceId.isNullOrBlank()) {
+            mapOf("X-FaceCheck-Device-Id" to deviceId.trim())
+        } else {
+            emptyMap()
+        }
+        return post(CHECKIN_PATH, FaceCheckLogOperation.CHECKIN, extraHeaders = extraHeaders) {
+            if (location != null) append("locationContext", json.encodeToString(location))
+            appendImage("image", image, filename = "checkin.jpg")
+        }
+    }
+
     override fun close() = client.close()
 
     private fun requireValidSubjectId(subjectId: String) {
@@ -307,7 +336,10 @@ internal class FaceCheckApi(
     ): T {
         logRequest(operation, "GET", path)
         val response = client.get(config.endpoint(path)) {
-            header(API_KEY_HEADER, config.apiKey)
+            header(authHeaderName(), config.apiKey)
+            header(CLIENT_PLATFORM_HEADER, PlatformClientInfo.platform)
+            header(CLIENT_SURFACE_HEADER, CLIENT_SURFACE_SDK)
+            header(CLIENT_VERSION_HEADER, SDK_VERSION)
         }
         logResponse(operation, response)
         if (response.status.isSuccess()) return decodeBody(response, operation)
@@ -330,7 +362,10 @@ internal class FaceCheckApi(
         )
         logRequest(operation, "POST", path)
         val response = client.post(config.endpoint(path)) {
-            header(API_KEY_HEADER, config.apiKey)
+            header(authHeaderName(), config.apiKey)
+            header(CLIENT_PLATFORM_HEADER, PlatformClientInfo.platform)
+            header(CLIENT_SURFACE_HEADER, CLIENT_SURFACE_SDK)
+            header(CLIENT_VERSION_HEADER, SDK_VERSION)
             contentType(ContentType.Application.Json)
             setBody(encryptedBody)
         }
@@ -355,9 +390,11 @@ internal class FaceCheckApi(
     private suspend inline fun <reified T> post(
         path: String,
         operation: FaceCheckLogOperation,
+        extraHeaders: Map<String, String> = emptyMap(),
         crossinline parts: RequestPartCollector.() -> Unit,
     ): T {
         var attempt = 0
+        var processingRetries = 0
         while (true) {
             val encryptionKey = requestEncryptionKey()
             val requestParts = RequestPartCollector().apply { parts() }
@@ -367,7 +404,11 @@ internal class FaceCheckApi(
                     url = config.endpoint(path),
                     formData = encryptedFormData(requestParts, encryptionKey),
                 ) {
-                    header(API_KEY_HEADER, config.apiKey)
+                    header(authHeaderName(), config.apiKey)
+                    header(CLIENT_PLATFORM_HEADER, PlatformClientInfo.platform)
+                    header(CLIENT_SURFACE_HEADER, CLIENT_SURFACE_SDK)
+                    header(CLIENT_VERSION_HEADER, SDK_VERSION)
+                    extraHeaders.forEach { (k, v) -> header(k, v) }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -394,6 +435,15 @@ internal class FaceCheckApi(
             logFailure(operation, error)
             if (error.code == FaceCheckErrorCode.ENCRYPTION_KEY_STALE) {
                 cachedEncryptionKey = null
+            }
+            if (
+                error.code == FaceCheckErrorCode.LIVENESS_PROCESSING &&
+                config.maxRetries > 0 &&
+                processingRetries < MAX_LIVENESS_PROCESSING_RETRIES
+            ) {
+                sleep(processingBackoffMs(processingRetries, error.retryAfterSeconds))
+                processingRetries++
+                continue
             }
             if (response.status.value >= HTTP_SERVER_ERROR && attempt < config.maxRetries) {
                 sleep(backoffMs(attempt))
@@ -532,21 +582,43 @@ internal class FaceCheckApi(
         return random.nextLong(config.retryBaseDelayMs, ceiling + 1)
     }
 
+    private fun processingBackoffMs(processingRetry: Int, retryAfterSeconds: Int?): Long {
+        val suggested = retryAfterSeconds?.takeIf { it > 0 }?.toLong()?.times(1_000L)
+        if (suggested != null) {
+            return suggested.coerceIn(LIVENESS_PROCESSING_MIN_DELAY_MS, LIVENESS_PROCESSING_MAX_DELAY_MS)
+        }
+        val progressive = LIVENESS_PROCESSING_BASE_DELAY_MS + (processingRetry * 400L)
+        return progressive.coerceAtMost(LIVENESS_PROCESSING_MAX_DELAY_MS)
+    }
+
+    private fun authHeaderName(): String =
+        if (config.isBranchToken) BRANCH_TOKEN_HEADER else API_KEY_HEADER
+
     private companion object {
         const val API_KEY_HEADER = "X-Api-Key"
+        const val BRANCH_TOKEN_HEADER = "X-FaceCheck-Branch-Token"
+        const val CLIENT_PLATFORM_HEADER = "X-FaceCheck-Client-Platform"
+        const val CLIENT_SURFACE_HEADER = "X-FaceCheck-Client-Surface"
+        const val CLIENT_VERSION_HEADER = "X-FaceCheck-Client-Version"
+        const val CLIENT_SURFACE_SDK = "sdk"
         const val ENROLL_PATH = "enroll"
         const val VERIFY_PATH = "verify"
+        const val CHECKIN_PATH = "checkin"
+        const val BRANCH_BOOTSTRAP_PATH = "branchBootstrap"
         const val ATTACH_INE_PATH = "attachIne"
         const val VALIDATE_INE_FRONT_PATH = "validateIneFront"
         const val BRANDING_PATH = "branding"
         const val ENCRYPTION_KEY_PATH = "encryptionKey"
         const val LIVENESS_SESSIONS_PATH = "livenessSessions"
         const val ACTIVE_LIVENESS_PROTOCOL = "active-liveness-v1"
-        const val SDK_PLATFORM = "kmp"
         const val SDK_VERSION = "1.1.1"
         const val BRANDING_CACHE_TTL_MS = 300_000L
         const val HTTP_SERVER_ERROR = 500
         const val MAX_BACKOFF_MS = 8_000L
+        const val MAX_LIVENESS_PROCESSING_RETRIES = 8
+        const val LIVENESS_PROCESSING_MIN_DELAY_MS = 500L
+        const val LIVENESS_PROCESSING_BASE_DELAY_MS = 1_500L
+        const val LIVENESS_PROCESSING_MAX_DELAY_MS = 3_000L
     }
 }
 

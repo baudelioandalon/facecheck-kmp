@@ -26,6 +26,8 @@ data class EnrollResult(
     val ineQuality: FaceQuality? = null,
     /** Explicit lifecycle state; prefer this over the legacy [ineEnrolled] flag. */
     val documentStatus: IdentityDocumentStatus = IdentityDocumentStatus.NONE,
+    /** Structured server validation for a two-sided INE attachment. */
+    val identityDocument: IdentityDocumentResult? = null,
     val modelVersion: String? = null,
     /** Location where the enrollment was completed, when the integrator captured it. */
     val location: OperationLocation? = null,

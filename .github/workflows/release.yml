@@ -84,20 +84,27 @@ jobs:
 
           # El .pom es el archivo que Central siempre publica para cualquier
           # artefacto; un 200 significa que esa version ya es inmutable.
-          path="${GROUP_ID//.//}/$ARTIFACT_ID/$version/$ARTIFACT_ID-$version.pom"
-          code="$(curl -s -o /dev/null -w '%{http_code}' "https://repo1.maven.org/maven2/$path" || echo 000)"
+          missing=0
+          for art in "$ARTIFACT_ID" facecheck-seal facecheck-seal-compose; do
+            path="${GROUP_ID//.//}/$art/$version/$art-$version.pom"
+            code="$(curl -s -o /dev/null -w '%{http_code}' "https://repo1.maven.org/maven2/$path" || echo 000)"
+            if [[ "$code" == "404" ]]; then
+              echo "$art $version no existe en Central todavia."
+              missing=1
+            elif [[ "$code" == "200" ]]; then
+              echo "$art $version ya existe en Central."
+            else
+              echo "::error::Central respondio HTTP $code al consultar $path. No se publica sin saber si la version ya existe."
+              exit 1
+            fi
+          done
 
-          if [[ "$code" == "200" ]]; then
-            echo "::notice::$ARTIFACT_ID $version ya esta en Maven Central. Sube VERSION_NAME para publicar una version nueva."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          elif [[ "$code" == "404" ]]; then
-            echo "$version no existe en Central todavia. Se publica."
+          if [[ "$missing" == "1" ]]; then
+            echo "Faltan artefactos para $version en Central. Se publica."
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
-            # Ni publicar a ciegas ni fallar en silencio: si Central no
-            # contesta, la respuesta honesta es detenerse.
-            echo "::error::Central respondio HTTP $code al consultar $path. No se publica sin saber si la version ya existe."
-            exit 1
+            echo "::notice::Todos los artefactos $version ya estan en Maven Central. Sube VERSION_NAME para publicar una version nueva."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
 
   # -------------------------------------------------------------------------
@@ -136,7 +143,7 @@ jobs:
         run: ./gradlew check lintDebug --stacktrace
 
       - name: Probar en el simulador de iOS
-        run: ./gradlew :facecheck-kmp:iosSimulatorArm64Test --stacktrace
+        run: ./gradlew :facecheck-kmp:iosSimulatorArm64Test :facecheck-seal:iosSimulatorArm64Test --stacktrace
 
       # Un secreto que no existia cuando arranco el job llega como cadena vacia,
       # no como error. Sin esta comprobacion el sintoma aparece tres pasos
@@ -232,6 +239,8 @@ jobs:
             echo
             echo '```kotlin'
             echo "implementation(\"$GROUP_ID:$ARTIFACT_ID:${{ needs.gate.outputs.version }}\")"
+            echo "implementation(\"$GROUP_ID:facecheck-seal:${{ needs.gate.outputs.version }}\")"
+            echo "implementation(\"$GROUP_ID:facecheck-seal-compose:${{ needs.gate.outputs.version }}\")"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

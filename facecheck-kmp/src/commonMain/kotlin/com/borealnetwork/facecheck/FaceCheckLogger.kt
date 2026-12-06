@@ -79,7 +79,7 @@ object FaceCheckLogger {
      */
     internal fun redact(raw: String): String =
         raw.replace(API_KEY_PATTERN) { match ->
-            "lk_${match.groupValues[1]}_" + MASK
+            "${match.groupValues[1]}_${match.groupValues[2]}_" + MASK
         }.replace(EMAIL_PATTERN) { match ->
             val local = match.groupValues[1]
             val domain = match.groupValues[2]
@@ -89,7 +89,7 @@ object FaceCheckLogger {
     private const val MASK = "***"
 
     /** `lk_test_…` / `lk_live_…` — the two prefixes the backend accepts. */
-    private val API_KEY_PATTERN = Regex("""lk_(test|live)_[A-Za-z0-9_\-]+""")
+    private val API_KEY_PATTERN = Regex("""(lk|fc_branch)_(test|live)_[A-Za-z0-9_\-]+""")
 
     /** Keeps the domain, which is useful for support, and drops the identity. */
     private val EMAIL_PATTERN = Regex("""([A-Za-z0-9._%+\-]+)@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})""")
@@ -100,6 +100,8 @@ enum class FaceCheckLogOperation(internal val wire: String) {
     ENROLL("enroll"),
     INE_ATTACHMENT("ine_attachment"),
     VERIFY("verify"),
+    CHECKIN("checkin"),
+    BRANCH_BOOTSTRAP("branch_bootstrap"),
     MODEL_PROFILES("model_profiles"),
     BRANDING("branding"),
     ENCRYPTION_KEY("encryption_key"),

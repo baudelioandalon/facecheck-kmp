@@ -283,6 +283,44 @@ enum class FaceCheckErrorCode(
         isRetryable = true,
     ),
 
+    // --- Branch check-in terminals ------------------------------------------
+    MISSING_BRANCH_TOKEN(
+        "MISSING_BRANCH_TOKEN",
+        "Falta el token de la sucursal.",
+    ),
+    INVALID_BRANCH_TOKEN(
+        "INVALID_BRANCH_TOKEN",
+        "El token de la sucursal no es válido o fue revocado.",
+    ),
+    BRANCH_TOKEN_REQUIRED(
+        "BRANCH_TOKEN_REQUIRED",
+        "Esta operación requiere un token de sucursal.",
+    ),
+    BRANCH_TOKEN_FORBIDDEN(
+        "BRANCH_TOKEN_FORBIDDEN",
+        "El token de sucursal es de solo lectura y no tiene permiso para esta operación.",
+    ),
+    BRANCH_PAUSED(
+        "BRANCH_PAUSED",
+        "Esta sucursal está pausada temporalmente. Reactívala desde el portal.",
+    ),
+    BRANCH_LOCATION_REQUIRED(
+        "BRANCH_LOCATION_REQUIRED",
+        "Esta sucursal requiere ubicación GPS activa dentro de su geocerca para registrar checadas.",
+    ),
+    OUTSIDE_BRANCH_GEOFENCE(
+        "OUTSIDE_BRANCH_GEOFENCE",
+        "El checador está fuera de la geocerca permitida para esta sucursal.",
+    ),
+    DEVICE_UNLINKED(
+        "DEVICE_UNLINKED",
+        "Este checador fue sacado de sesión por el administrador. Puedes resolicitar activación o escanear un nuevo código QR.",
+    ),
+    DEVICE_BLOCKED_LIMIT(
+        "DEVICE_BLOCKED_LIMIT",
+        "Este checador excede el límite de lectores activos del plan actual.",
+    ),
+
     // --- Server --------------------------------------------------------------
     ENCODE_FAILED("ENCODE_FAILED", "No se pudo procesar la imagen.", isRetryable = true),
     INTERNAL("INTERNAL", "Ocurrió un error inesperado. Intenta de nuevo.", isRetryable = true),

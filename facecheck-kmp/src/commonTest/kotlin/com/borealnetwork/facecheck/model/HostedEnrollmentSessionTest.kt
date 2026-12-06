@@ -16,7 +16,7 @@ class HostedEnrollmentSessionTest {
               "operation":"enroll",
               "subjectId":"shared_person_01",
               "mode":"test",
-              "hostedUrl":"https://capture.borealnetwork.org/session/ws_12345678901234567890#token=fcw_launch.ws_12345678901234567890.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "hostedUrl":"https://capture.facecheck.com.mx/session/ws_12345678901234567890#token=fcw_launch.ws_12345678901234567890.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
               "expiresAt":"2026-08-31T19:00:00.000Z"
             }""".trimIndent(),
         )
@@ -39,7 +39,7 @@ class HostedEnrollmentSessionTest {
                   "operation":"verify",
                   "subjectId":"shared_person_01",
                   "mode":"test",
-                  "hostedUrl":"https://capture.borealnetwork.org/session/ws_12345678901234567890#token=token",
+                  "hostedUrl":"https://capture.facecheck.com.mx/session/ws_12345678901234567890#token=token",
                   "expiresAt":"2026-08-31T19:00:00.000Z"
                 }""".trimIndent(),
             )
@@ -56,7 +56,7 @@ class HostedEnrollmentSessionTest {
                   "operation":"enroll",
                   "subjectId":"shared_person_01",
                   "mode":"test",
-                  "hostedUrl":"https://capture.borealnetwork.org/session/ws_12345678901234567890#token=fcw_launch.ws_12345678901234567890.short",
+                  "hostedUrl":"https://capture.facecheck.com.mx/session/ws_12345678901234567890#token=fcw_launch.ws_12345678901234567890.short",
                   "expiresAt":"2026-08-31T19:00:00.000Z"
                 }""".trimIndent(),
             )
@@ -73,7 +73,7 @@ class HostedEnrollmentSessionTest {
                   "operation":"enroll",
                   "subjectId":"shared_person_01",
                   "mode":"test",
-                  "hostedUrl":"https://capture.borealnetwork.org/session/ws_12345678901234567890#token=fcw_launch.ws_12345678901234567890.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                  "hostedUrl":"https://capture.facecheck.com.mx/session/ws_12345678901234567890#token=fcw_launch.ws_12345678901234567890.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
                   "expiresAt":"not-a-date"
                 }""".trimIndent(),
             )
@@ -89,7 +89,7 @@ class HostedEnrollmentSessionTest {
               "operation":"enroll",
               "subjectId":"shared_person_01",
               "mode":"test",
-              "hostedUrl":"https://capture.borealnetwork.org/session/ws_12345678901234567890#token=fcw_launch.ws_12345678901234567890.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "hostedUrl":"https://capture.facecheck.com.mx/session/ws_12345678901234567890#token=fcw_launch.ws_12345678901234567890.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
               "expiresAt":"2026-08-31T19:00:00.000Z"
             }""".trimIndent(),
         )

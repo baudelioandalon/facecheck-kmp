@@ -90,9 +90,11 @@ data class FaceCheckConfig(
      * The backend decides mode from the key it validates, so a config field
      * saying otherwise would only ever be a lie the SDK told itself.
      */
+    val isBranchToken: Boolean = apiKey.startsWith(BRANCH_TEST_PREFIX) || apiKey.startsWith(BRANCH_LIVE_PREFIX)
+
     val mode: FaceCheckMode = when {
-        apiKey.startsWith(TEST_PREFIX) -> FaceCheckMode.TEST
-        apiKey.startsWith(LIVE_PREFIX) -> FaceCheckMode.LIVE
+        apiKey.startsWith(TEST_PREFIX) || apiKey.startsWith(BRANCH_TEST_PREFIX) -> FaceCheckMode.TEST
+        apiKey.startsWith(LIVE_PREFIX) || apiKey.startsWith(BRANCH_LIVE_PREFIX) -> FaceCheckMode.LIVE
         else -> throw invalid(
             "La llave de API debe empezar con '$TEST_PREFIX' o '$LIVE_PREFIX'.",
         )
@@ -150,6 +152,8 @@ data class FaceCheckConfig(
     companion object {
         const val TEST_PREFIX: String = "lk_test_"
         const val LIVE_PREFIX: String = "lk_live_"
+        const val BRANCH_TEST_PREFIX: String = "fc_branch_test_"
+        const val BRANCH_LIVE_PREFIX: String = "fc_branch_live_"
 
         /** Prefix plus enough random characters to not be a placeholder. */
         private const val MIN_KEY_LENGTH = 16

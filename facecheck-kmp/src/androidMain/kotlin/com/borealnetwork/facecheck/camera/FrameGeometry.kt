@@ -66,15 +66,21 @@ internal object FrameGeometry {
         rect: Rect,
         uprightWidth: Int,
         uprightHeight: Int,
-    ): NormalizedFaceBounds {
+    ): NormalizedFaceBounds? {
         require(uprightWidth > 0) { "uprightWidth must be positive" }
         require(uprightHeight > 0) { "uprightHeight must be positive" }
 
+        val left = (rect.left.toFloat() / uprightWidth).coerceIn(0f, 1f)
+        val top = (rect.top.toFloat() / uprightHeight).coerceIn(0f, 1f)
+        val right = (rect.right.toFloat() / uprightWidth).coerceIn(0f, 1f)
+        val bottom = (rect.bottom.toFloat() / uprightHeight).coerceIn(0f, 1f)
+        if (right <= left || bottom <= top) return null
+
         return NormalizedFaceBounds(
-            left = (rect.left.toFloat() / uprightWidth).coerceIn(0f, 1f),
-            top = (rect.top.toFloat() / uprightHeight).coerceIn(0f, 1f),
-            right = (rect.right.toFloat() / uprightWidth).coerceIn(0f, 1f),
-            bottom = (rect.bottom.toFloat() / uprightHeight).coerceIn(0f, 1f),
+            left = left,
+            top = top,
+            right = right,
+            bottom = bottom,
         )
     }
 

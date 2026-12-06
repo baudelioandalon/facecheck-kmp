@@ -132,14 +132,12 @@ class AndroidCameraController(
 
     private val detector: FaceDetector = FaceDetection.getClient(
         FaceDetectorOptions.Builder()
-            // FAST over ACCURATE: the machine only reads Euler angles and a box,
-            // and ACCURATE buys landmark precision at roughly triple the latency.
-            // Frame rate is what a liveness session actually needs — a turn that
-            // is sampled four times a second reads as a teleport.
-            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
-            // The only reason classification is on: eye-open probabilities, so a
-            // host app can avoid capturing the still mid-blink.
-            .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
+            // ACCURATE keeps face locking and tracking IDs stable across
+            // indoor lighting shifts and yaw turns where FAST drops frames
+            // and churns tracking IDs into false FACE_SWAPPED failures.
+            // Disabling unused eye/smile classification keeps latency fast.
+            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+            .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
             .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
             .setContourMode(FaceDetectorOptions.CONTOUR_MODE_NONE)
             // Tracking ids are the session's only continuity signal; without
@@ -221,6 +219,9 @@ class AndroidCameraController(
     @Volatile
     private var lastDetection: Pair<Int, Int?>? = null
 
+    /** Filters noisy ML Kit detections and confirms sustained multi-face presence. */
+    private val faceDetectionFilter = FaceDetectionFilter()
+
     // --- Host-app extras (not part of the common CameraController) -------------
 
     /**
@@ -265,14 +266,20 @@ class AndroidCameraController(
     private fun configurePreview(view: PreviewView) {
         if (previewView !== view) return
         clearPendingPreviewLayoutOnMain()
-        view.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        if (view.implementationMode != PreviewView.ImplementationMode.COMPATIBLE) {
+            view.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
         setSurfaceProvider(view.surfaceProvider)
         if (running.get()) cameraProvider?.let(::bind)
     }
 
     private fun setSurfaceProvider(provider: Preview.SurfaceProvider?) {
         surfaceProvider = provider
-        mainExecutor.execute { preview?.setSurfaceProvider(provider) }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            preview?.setSurfaceProvider(provider)
+        } else {
+            mainExecutor.execute { preview?.setSurfaceProvider(provider) }
+        }
     }
 
     // --- CameraController -----------------------------------------------------
@@ -288,6 +295,8 @@ class AndroidCameraController(
             )
         }
         if (!running.compareAndSet(false, true)) return
+        faceDetectionFilter.reset()
+        lastDetection = null
 
         // A failure from a previous session is replayed to every new collector,
         // which would otherwise kill a retry that was going to succeed — the
@@ -322,13 +331,19 @@ class AndroidCameraController(
     override fun stop() {
         clearPendingPreviewLayout()
         if (!running.compareAndSet(true, false)) return
-        mainExecutor.execute {
+        faceDetectionFilter.reset()
+        val unbindBlock = {
             imageAnalysis?.clearAnalyzer()
             runCatching { cameraProvider?.unbindAll() }
                 .onFailure { FaceCheckLogger.warn { "unbind falló: ${it.message}" } }
             imageAnalysis = null
             imageCapture = null
             preview = null
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            unbindBlock()
+        } else {
+            mainExecutor.execute(unbindBlock)
         }
     }
 
@@ -584,15 +599,27 @@ class AndroidCameraController(
             ).copy(insideGuide = guide == null)
         }
 
-        // The largest face is the subject. With more than one in frame the
-        // machine fails the session anyway, but it needs a real frame to do it.
-        val face = faces.maxByOrNull { it.boundingBox.width().toLong() * it.boundingBox.height() }
-            ?: return FrameGeometry.noFace(
-                timestampMs = timestampMs,
-                quality = LumaMetrics.measureFrame(proxy),
-            )
-
         val (uprightWidth, uprightHeight) = FrameGeometry.uprightSize(proxy, rotation)
+        val candidates = faces.map { candidate ->
+            DetectedFaceBox(
+                left = candidate.boundingBox.left,
+                top = candidate.boundingBox.top,
+                right = candidate.boundingBox.right,
+                bottom = candidate.boundingBox.bottom,
+                trackingId = candidate.trackingId,
+            )
+        }
+        val selection = faceDetectionFilter.evaluate(
+            candidates = candidates,
+            uprightWidth = uprightWidth,
+            uprightHeight = uprightHeight,
+            timestampMs = timestampMs,
+        ) ?: return FrameGeometry.noFace(
+            timestampMs = timestampMs,
+            quality = LumaMetrics.measureFrame(proxy),
+        ).copy(insideGuide = guide == null)
+
+        val face = faces[selection.primaryIndex]
         val faceInBuffer = FrameGeometry.uprightRectToBuffer(
             rect = face.boundingBox,
             rotationDegrees = rotation,
@@ -602,7 +629,7 @@ class AndroidCameraController(
 
         val frame = FrameGeometry.frameOf(
             face = face,
-            faceCount = faces.size,
+            faceCount = selection.effectiveFaceCount,
             uprightWidth = uprightWidth,
             uprightHeight = uprightHeight,
             quality = LumaMetrics.measure(proxy, faceInBuffer),

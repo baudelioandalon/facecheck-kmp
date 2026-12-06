@@ -6,6 +6,8 @@ import com.borealnetwork.facecheck.liveness.ChallengePlan
 import com.borealnetwork.facecheck.liveness.EnrollmentSession
 import com.borealnetwork.facecheck.liveness.VerificationSession
 import com.borealnetwork.facecheck.liveness.runLivenessSession
+import com.borealnetwork.facecheck.model.BranchBootstrap
+import com.borealnetwork.facecheck.model.BranchCheckInResult
 import com.borealnetwork.facecheck.model.CompareWith
 import com.borealnetwork.facecheck.model.FaceCheckBranding
 import com.borealnetwork.facecheck.model.FaceCheckBrandingOverride
@@ -132,6 +134,11 @@ object FaceCheck {
     suspend fun enrollmentModelProfiles(): ModelProfileCatalog =
         requireApi().getEnrollmentModelProfiles()
 
+    /** Pre-fetches and caches the tenant request encryption key to remove cold-start latency. */
+    suspend fun warmupEncryptionKey() {
+        requireApi().warmupEncryptionKey()
+    }
+
     /**
      * Reads the tenant identity used by FaceCheck UI.
      *
@@ -187,7 +194,7 @@ object FaceCheck {
      *   app and so proves nothing about who the caller is: without a grant,
      *   anyone who extracts it could bind their face to someone else's subject.
      *   The signing secret must never reach the device. See
-     *   <https://facecheck.borealnetwork.org/docs/grants> for how to mint one.
+     *   <https://facecheck.com.mx/docs/grants> for how to mint one.
      * @param overwrite replace an existing enrollment for this subject. Without
      *   it an already-enrolled subject fails with
      *   [SUBJECT_ALREADY_ENROLLED][FaceCheckErrorCode.SUBJECT_ALREADY_ENROLLED]
@@ -268,6 +275,23 @@ object FaceCheck {
     ): IneFrontValidationResult = requireApi().validateIneFront(
         subjectId = subjectId,
         front = front,
+    )
+
+    /** Reads branch metadata and branding when initialized with a branch token. */
+    suspend fun branchBootstrap(): BranchBootstrap = requireApi().branchBootstrap()
+
+    /**
+     * Single-frame read-only branch check-in (`POST /checkin`), without head-turn
+     * liveness challenges. Requires initialization with a `fc_branch_...` token.
+     */
+    suspend fun checkIn(
+        image: ByteArray,
+        location: LocationContext? = null,
+        deviceId: String? = null,
+    ): BranchCheckInResult = requireApi().checkIn(
+        image = image,
+        location = location,
+        deviceId = deviceId,
     )
 
     private fun requireConfig(): FaceCheckConfig = activeConfig

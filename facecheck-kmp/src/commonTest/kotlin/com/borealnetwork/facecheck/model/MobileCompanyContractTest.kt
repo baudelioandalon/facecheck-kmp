@@ -37,7 +37,7 @@ class MobileCompanyContractTest {
               "subjectId":"shared_person_01",
               "companyId":"cmp_AAAAAAAAAAAAAAAAAAAAAA",
               "mode":"test",
-              "hostedUrl":"https://capture.borealnetwork.org/session/ws_12345678901234567890#token=fcw_launch.ws_12345678901234567890.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "hostedUrl":"https://capture.facecheck.com.mx/session/ws_12345678901234567890#token=fcw_launch.ws_12345678901234567890.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
               "expiresAt":"2026-08-31T19:00:00.000Z"
             }""".trimIndent(),
         )

@@ -3,6 +3,8 @@ package com.borealnetwork.facecheck.liveness
 import com.borealnetwork.facecheck.FaceCheck
 import com.borealnetwork.facecheck.FaceCheckConfig
 import com.borealnetwork.facecheck.camera.CameraController
+import com.borealnetwork.facecheck.model.BranchBootstrap
+import com.borealnetwork.facecheck.model.BranchCheckInResult
 import com.borealnetwork.facecheck.model.CompareWith
 import com.borealnetwork.facecheck.model.DocumentCapturePolicy
 import com.borealnetwork.facecheck.model.EnrollResult
@@ -49,6 +51,7 @@ private class FakeSessionBackend(
     var requestedDocumentPolicy: DocumentCapturePolicy? = null
     var requestedLocation: LocationContext? = null
     var enrollCalls = 0
+    var lastEnrollAlias: String? = null
     var verifyCalls = 0
 
     override suspend fun getBranding(
@@ -69,6 +72,15 @@ private class FakeSessionBackend(
         selfie: ByteArray,
         compareWith: CompareWith,
     ): VerifyResult = error("legacy verify should not be used by prepared sessions")
+
+    override suspend fun branchBootstrap(): BranchBootstrap =
+        error("branchBootstrap is not used by prepared session tests")
+
+    override suspend fun checkIn(
+        image: ByteArray,
+        location: LocationContext?,
+        deviceId: String?,
+    ): BranchCheckInResult = error("checkIn is not used by prepared session tests")
 
     override suspend fun getEnrollmentModelProfiles(): ModelProfileCatalog =
         ModelProfileCatalog(
@@ -120,8 +132,10 @@ private class FakeSessionBackend(
         grant: String?,
         overwrite: Boolean,
         ine: ByteArray?,
+        alias: String?,
     ): EnrollResult {
         enrollCalls++
+        lastEnrollAlias = alias
         assertEquals(EvidenceRole.entries.toList(), evidence.images.map { it.role })
         return EnrollResult(enrolled = true, subjectId = session.subjectId, mode = "test")
     }
@@ -220,10 +234,11 @@ class ActiveLivenessSessionTest {
             location = freshLocation,
         )
 
-        val result = session.run(camera = scriptedCamera())
+        val result = session.run(camera = scriptedCamera(), alias = "Baudelio Andalon")
 
         assertTrue(result.enrolled)
         assertEquals(1, backend.enrollCalls)
+        assertEquals("Baudelio Andalon", backend.lastEnrollAlias)
         assertEquals(ActiveLivenessState.Completed, session.state.value)
 
         val error = assertFailsWith<FaceCheckException> {

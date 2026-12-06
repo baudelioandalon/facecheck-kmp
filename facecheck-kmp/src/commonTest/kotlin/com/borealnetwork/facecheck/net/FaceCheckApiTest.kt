@@ -7,6 +7,7 @@ import com.borealnetwork.facecheck.FaceCheckLogSink
 import com.borealnetwork.facecheck.SubjectId
 import com.borealnetwork.facecheck.model.CompareWith
 import com.borealnetwork.facecheck.model.IdentityDocument
+import com.borealnetwork.facecheck.model.IneModel
 import com.borealnetwork.facecheck.model.FaceCheckErrorCode
 import com.borealnetwork.facecheck.model.FaceCheckException
 import com.borealnetwork.facecheck.model.FaceCheckBrandingOverride
@@ -410,7 +411,7 @@ class FaceCheckApiTest {
         assertContains(body, "operation")
         assertContains(body, "person_demo_01")
         assertContains(body, "platform")
-        assertContains(body, "kmp")
+        assertContains(body, PlatformClientInfo.platform)
         assertContains(body, "requestedModelProfileId")
         assertContains(body, "arcface-w600k-mbf-r1")
         assertContains(body, "19.4326")
@@ -490,7 +491,32 @@ class FaceCheckApiTest {
         val api = api {
             body = it.body.readAsText()
             respondJson(
-                """{"enrolled":true,"subjectId":"test_9f86d081","ineEnrolled":true,"ineSavedAt":"2026-08-23T17:58:00Z","mode":"test"}""",
+                """
+                {
+                  "enrolled":true,
+                  "subjectId":"test_9f86d081",
+                  "ineEnrolled":true,
+                  "ineSavedAt":"2026-08-23T17:58:00Z",
+                  "documentStatus":"complete",
+                  "identityDocument":{
+                    "version":1,
+                    "status":"complete",
+                    "model":"H",
+                    "modelConfidence":0.94,
+                    "faceSimilarity":0.91,
+                    "ocr":{
+                      "curp":{"value":"GOCB900101HJCLRL09","confidence":0.97,"side":"front","valid":true},
+                      "cic":{"value":"012345678","confidence":0.95,"side":"back","valid":true},
+                      "claveElector":null,"nombre":null,"fechaNacimiento":null,"sexo":null,
+                      "domicilio":null,"seccion":null,"vigencia":null
+                    },
+                    "signatureAvailable":true,
+                    "warnings":[],
+                    "validatedAt":"2026-08-23T17:58:00Z"
+                  },
+                  "mode":"test"
+                }
+                """.trimIndent(),
             )
         }
 
@@ -502,6 +528,9 @@ class FaceCheckApiTest {
 
         assertTrue(result.ineEnrolled)
         assertEquals("2026-08-23T17:58:00Z", result.ineSavedAt)
+        assertEquals(IneModel.H, result.identityDocument?.model)
+        assertEquals("012345678", result.identityDocument?.ocr?.cic?.value)
+        assertTrue(result.identityDocument?.signatureAvailable == true)
         assertContains(body, "subjectId")
         assertContains(body, "person_demo_01")
         assertContains(body, "locationContext")
@@ -729,6 +758,164 @@ class FaceCheckApiTest {
 
         assertFailsWith<FaceCheckException> { api.enroll("person_demo_01", SELFIE) }
         assertEquals(1, attempts)
+    }
+
+    @Test
+    fun enroll_recovers_after_503_followed_by_409_liveness_processing_until_server_completes() = runTest {
+        var enrollAttempts = 0
+        val api = api(maxRetries = 2) {
+            enrollAttempts++
+            when (enrollAttempts) {
+                1 -> respondJson(
+                    """{"error":{"code":"INTERNAL","message":"gateway timeout"}}""",
+                    HttpStatusCode.ServiceUnavailable,
+                )
+                2, 3 -> respondJson(
+                    """{"error":{"code":"LIVENESS_PROCESSING","message":"La sesión de liveness todavía se está procesando."}}""",
+                    HttpStatusCode.Conflict,
+                )
+                else -> respondJson(ENROLL_BODY)
+            }
+        }
+
+        val result = api.enroll("person_demo_01", SELFIE)
+
+        assertTrue(result.enrolled)
+        assertEquals(4, enrollAttempts)
+    }
+
+    @Test
+    fun liveness_processing_stops_after_bounded_polling_and_surfaces_error() = runTest {
+        var enrollAttempts = 0
+        val api = api(maxRetries = 2) {
+            enrollAttempts++
+            respondJson(
+                """{"error":{"code":"LIVENESS_PROCESSING","message":"La sesión de liveness todavía se está procesando."}}""",
+                HttpStatusCode.Conflict,
+            )
+        }
+
+        val error = assertFailsWith<FaceCheckException> {
+            api.enroll("person_demo_01", SELFIE)
+        }
+
+        assertEquals(FaceCheckErrorCode.LIVENESS_PROCESSING, error.code)
+        assertEquals(9, enrollAttempts)
+    }
+
+    @Test
+    fun warmup_encryption_key_prefetches_and_caches_the_key() = runTest {
+        var keyRequests = 0
+        val api = FaceCheckApi(
+            config = config(maxRetries = 1),
+            engine = MockEngine { request ->
+                if (request.url.encodedPath.endsWith("/encryptionKey")) {
+                    keyRequests++
+                    respondJson(
+                        """{"keyId":"enc-test-1","algorithm":"RSA-OAEP-256","publicKeyPem":"-----BEGIN PUBLIC KEY-----\nTEST\n-----END PUBLIC KEY-----"}""",
+                    )
+                } else {
+                    respondJson(ENROLL_BODY)
+                }
+            },
+            sleep = {},
+            encryptPayload = { plaintext, key ->
+                EncryptedEnvelope(
+                    version = 1,
+                    keyId = key.keyId,
+                    wrappedKey = "test-wrapped-key",
+                    iv = "test-iv",
+                    ciphertext = plaintext.decodeToString(),
+                    tag = "test-tag",
+                )
+            },
+        )
+
+        api.warmupEncryptionKey()
+        val result = api.enroll("person_demo_01", SELFIE)
+
+        assertTrue(result.enrolled)
+        assertEquals(1, keyRequests)
+    }
+
+    @Test
+    fun branch_checkin_sends_device_id_header_and_surfaces_device_unlinked_error() = runTest {
+        val seenDeviceHeaders = mutableListOf<String?>()
+        var attempts = 0
+        val api = FaceCheckApi(
+            config = FaceCheckConfig(
+                apiKey = "fc_branch_live_${"B".repeat(43)}",
+                baseUrl = BASE_URL,
+                maxRetries = 2,
+            ),
+            initialEncryptionKey = RequestEncryptionKey(
+                keyId = "rk_branch_test",
+                publicKeyPem = "unused-in-test",
+            ),
+            engine = MockEngine { request ->
+                seenDeviceHeaders += request.headers["X-FaceCheck-Device-Id"]
+                attempts++
+                if (attempts == 1) {
+                    respondJson(
+                        """
+                        {
+                          "verified": true,
+                          "matched": true,
+                          "operation": "checkin",
+                          "verificationId": "ver_789",
+                          "branchId": "br_norte",
+                          "branchName": "Sucursal Norte",
+                          "similarity": 0.95,
+                          "similarityPercent": 95.0,
+                          "units": 1,
+                          "completedAt": "2026-12-05T19:00:00Z",
+                          "deviceId": "dev_reader_01",
+                          "deviceAlias": "Puerta Principal",
+                          "subjectDisplayName": "Carlos Ruiz",
+                          "subjectPhotoUrl": "https://storage.googleapis.com/facecheck-mx/carlos.jpg"
+                        }
+                        """.trimIndent(),
+                    )
+                } else {
+                    respondJson(
+                        """
+                        {
+                          "error": {
+                            "code": "DEVICE_UNLINKED",
+                            "message": "Este checador fue sacado de sesión por el administrador."
+                          }
+                        }
+                        """.trimIndent(),
+                        status = HttpStatusCode.Forbidden,
+                    )
+                }
+            },
+            sleep = {},
+            encryptPayload = { plaintext, key ->
+                EncryptedEnvelope(
+                    version = 1,
+                    keyId = key.keyId,
+                    wrappedKey = "test-wrapped-key",
+                    iv = "test-iv",
+                    ciphertext = plaintext.decodeToString(),
+                    tag = "test-tag",
+                )
+            },
+        )
+
+        val checkInResult = api.checkIn(SELFIE, location = null, deviceId = " dev_reader_01 ")
+        assertEquals("Carlos Ruiz", checkInResult.subjectDisplayName)
+        assertEquals("https://storage.googleapis.com/facecheck-mx/carlos.jpg", checkInResult.subjectPhotoUrl)
+        assertEquals("dev_reader_01", checkInResult.deviceId)
+        assertEquals("Puerta Principal", checkInResult.deviceAlias)
+
+        val ex = assertFailsWith<FaceCheckException> {
+            api.checkIn(SELFIE, location = null, deviceId = "dev_reader_01")
+        }
+        assertEquals(FaceCheckErrorCode.DEVICE_UNLINKED, ex.code)
+        assertEquals(403, ex.httpStatus)
+        // 403 must not be retried, so total calls across the two checkIn invocations is 2.
+        assertEquals(listOf<String?>("dev_reader_01", "dev_reader_01"), seenDeviceHeaders)
     }
 }
 

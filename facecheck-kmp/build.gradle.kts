@@ -13,7 +13,7 @@ plugins {
 // Both come from gradle.properties, with fallbacks so a clone with a stripped
 // gradle.properties still builds.
 group = (findProperty("GROUP") as String?) ?: "org.borealnetwork"
-version = (findProperty("VERSION_NAME") as String?) ?: "1.1.1"
+version = (findProperty("VERSION_NAME") as String?) ?: "1.2.0"
 
 kotlin {
     // explicitApi() would be the right default for a library other people
@@ -159,7 +159,7 @@ publishing {
                 "SDK multiplataforma (Android + iOS) de verificación facial con retos " +
                     "de vida en el dispositivo para FaceCheck.",
             )
-            url.set("https://facecheck.borealnetwork.org")
+            url.set("https://facecheck.com.mx")
             inceptionYear.set("2026")
 
             licenses {
@@ -173,7 +173,7 @@ publishing {
                 developer {
                     id.set("borealnetwork")
                     name.set("Boreal Network")
-                    url.set("https://borealnetwork.org")
+                    url.set("https://facecheck.com.mx")
                 }
             }
             scm {

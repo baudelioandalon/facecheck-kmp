@@ -2,6 +2,8 @@ package com.borealnetwork.facecheck.net
 
 import com.borealnetwork.facecheck.liveness.CapturedEvidenceBundle
 import com.borealnetwork.facecheck.liveness.LivenessSessionDescriptor
+import com.borealnetwork.facecheck.model.BranchBootstrap
+import com.borealnetwork.facecheck.model.BranchCheckInResult
 import com.borealnetwork.facecheck.model.CompareWith
 import com.borealnetwork.facecheck.model.FaceCheckBranding
 import com.borealnetwork.facecheck.model.FaceCheckBrandingOverride
@@ -47,6 +49,8 @@ internal interface FaceCheckBackend {
 
     suspend fun getEnrollmentModelProfiles(): ModelProfileCatalog
 
+    suspend fun warmupEncryptionKey() {}
+
     suspend fun createLivenessSession(
         operation: String,
         subjectId: String,
@@ -61,6 +65,7 @@ internal interface FaceCheckBackend {
         grant: String? = null,
         overwrite: Boolean = false,
         ine: ByteArray? = null,
+        alias: String? = null,
     ): EnrollResult
 
     suspend fun verify(
@@ -68,6 +73,14 @@ internal interface FaceCheckBackend {
         evidence: CapturedEvidenceBundle,
         compareWith: CompareWith = CompareWith.ENROLLMENT,
     ): VerifyResult
+
+    suspend fun branchBootstrap(): BranchBootstrap
+
+    suspend fun checkIn(
+        image: ByteArray,
+        location: LocationContext? = null,
+        deviceId: String? = null,
+    ): BranchCheckInResult
 
     fun close()
 }

@@ -91,13 +91,15 @@ jobs:
         run: |
           sdkmanager --install "platforms;android-36" "build-tools;36.1.0"
 
-      - name: Enlazar el framework FaceCheckSDK
+      - name: Enlazar los frameworks FaceCheckSDK y FaceCheckSealSDK
         run: |
           ./gradlew :facecheck-kmp:linkDebugFrameworkIosSimulatorArm64 \
-                    :facecheck-kmp:linkReleaseFrameworkIosArm64 --stacktrace
+                    :facecheck-kmp:linkReleaseFrameworkIosArm64 \
+                    :facecheck-seal:linkDebugFrameworkIosSimulatorArm64 \
+                    :facecheck-seal:linkReleaseFrameworkIosArm64 --stacktrace
 
       - name: Probar en el simulador
-        run: ./gradlew :facecheck-kmp:iosSimulatorArm64Test --stacktrace
+        run: ./gradlew :facecheck-kmp:iosSimulatorArm64Test :facecheck-seal:iosSimulatorArm64Test --stacktrace
 
       - name: Guardar reportes de prueba
         if: always()
